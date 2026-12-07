@@ -431,13 +431,21 @@ jobs:
           previous_apk="$RUNNER_TEMP/previous.apk"
           curl --fail --silent --show-error --retry 3 "$origin$apk_path" -o "$previous_apk"
           [[ "$(sha256sum "$previous_apk" | cut -d' ' -f1)" == "$expected_sha" ]]
-          signer_tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          # Use the same verifier and digest output format as the Android build job.
+          signer_tool="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          if [[ ! -x "$signer_tool" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
           apk_signers() {
             "$signer_tool" verify --print-certs "$1" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort
           }
           previous_signers=$(apk_signers "$previous_apk")
           current_signers=$(apk_signers "$CANDIDATE")
-          [[ -n "$previous_signers" && "$current_signers" == "$previous_signers" ]] || {
+          [[ -n "$previous_signers" && -n "$current_signers" ]] || {
+            echo "Could not read Android signing certificate digests." >&2
+            exit 1
+          }
+          [[ "$current_signers" == "$previous_signers" ]] || {
             echo "Android signing certificate differs from the published APK." >&2
             exit 1
           }
