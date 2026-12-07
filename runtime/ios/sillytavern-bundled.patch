@@ -1,0 +1,363 @@
+--- a/src/users.js
++++ b/src/users.js
+@@ -1084,40 +1084,6 @@
+     };
+ }
+
+-/**
+- * Creates a route handler for serving extensions.
+- * @param {(req: import('express').Request) => string} directoryFn A function that returns the directory path to serve files from
+- * @returns {import('express').RequestHandler}
+- */
+-function createExtensionsRouteHandler(directoryFn) {
+-    return async (req, res) => {
+-        try {
+-            const directory = directoryFn(req);
+-            const filePath = decodeURIComponent(req.params[0]);
+-            const localPath = path.join(directory, filePath);
+-            if (!isPathUnderParent(directory, path.resolve(localPath))) {
+-                return res.sendStatus(403);
+-            }
+-            const existsLocal = fs.existsSync(localPath);
+-            if (existsLocal) {
+-                return res.sendFile(filePath, { root: directory });
+-            }
+-
+-            const globalPath = path.join(PUBLIC_DIRECTORIES.globalExtensions, filePath);
+-            if (!isPathUnderParent(PUBLIC_DIRECTORIES.globalExtensions, path.resolve(globalPath))) {
+-                return res.sendStatus(403);
+-            }
+-            const existsGlobal = fs.existsSync(globalPath);
+-            if (existsGlobal) {
+-                return res.sendFile(filePath, { root: PUBLIC_DIRECTORIES.globalExtensions });
+-            }
+-
+-            return res.sendStatus(404);
+-        } catch (error) {
+-            return res.sendStatus(500);
+-        }
+-    };
+-}
+
+ /**
+  * Verifies that the current user is an admin.
+@@ -1216,4 +1182,4 @@
+ router.use('/assets/*', createRouteHandler(req => req.user.directories.assets));
+ router.use('/user/images/*', createRouteHandler(req => req.user.directories.userImages));
+ router.use('/user/files/*', createRouteHandler(req => req.user.directories.files));
+-router.use('/scripts/extensions/third-party/*', extensionsEnabledFeatureGuard, createExtensionsRouteHandler(req => req.user.directories.extensions));
++router.use('/scripts/extensions/third-party/*', extensionsEnabledFeatureGuard, createRouteHandler(() => PUBLIC_DIRECTORIES.globalExtensions));
+--- a/public/index.html
++++ b/public/index.html
+@@ -5757,17 +5757,9 @@
+                         <h3 class="margin0 flex1" data-i18n="Extensions">
+                             Extensions
+                         </h3>
+-                        <label for="extensions_notify_updates" class="checkbox_label flexNoGap">
+-                            <input id="extensions_notify_updates" type="checkbox">
+-                            <span data-i18n="Notify on extension updates">Notify on extension updates</span>
+-                        </label>
+                         <div id="extensions_details" class="menu_button_icon menu_button">
+                             <i class="fa-solid fa-cubes"></i>
+                             <span data-i18n="Manage extensions">Manage extensions</span>
+-                        </div>
+-                        <div id="third_party_extension_button" title="Import Extension From Git Repo" data-i18n="[title]Import Extension From Git Repo" class="menu_button menu_button_icon">
+-                            <i class="fa-solid fa-cloud-arrow-down"></i>
+-                            <span data-i18n="Install extension">Install extension</span>
+                         </div>
+                     </div>
+                     <div id="extensions_settings" class="flex1 wide50p">
+--- a/public/scripts/extensions.js
++++ b/public/scripts/extensions.js
+@@ -1065,7 +1065,7 @@
+     const manifest = extension[1];
+     const isActive = activeExtensions.has(name);
+     const isDisabled = extension_settings.disabledExtensions.includes(name);
+-    const isExternal = name.startsWith('third-party');
++    const isExternal = getExtensionType(name) !== 'system';
+
+     const checkboxClass = isDisabled ? 'checkbox_disabled' : '';
+     const extensionElement = generateExtensionElement(name, manifest, isActive, isDisabled, isExternal, checkboxClass);
+@@ -1179,28 +1179,11 @@
+             .addClass('extensions_info')
+             .append(errors)
+             .append(defaultContainer)
+-            .append(externalContainer)
+             .append(getModuleInformation());
+
+         {
+-            const updateAction = async (force) => {
+-                requiresReload = true;
+-                await autoUpdateExtensions(force);
+-                await popup.complete(POPUP_RESULT.AFFIRMATIVE);
+-            };
+-
+             const toolbar = document.createElement('div');
+             toolbar.classList.add('extensions_toolbar');
+-
+-            const updateAllButton = document.createElement('button');
+-            updateAllButton.classList.add('menu_button', 'menu_button_icon');
+-            updateAllButton.textContent = t`Update all`;
+-            updateAllButton.addEventListener('click', () => updateAction(true));
+-
+-            const updateEnabledOnlyButton = document.createElement('button');
+-            updateEnabledOnlyButton.classList.add('menu_button', 'menu_button_icon');
+-            updateEnabledOnlyButton.textContent = t`Update enabled`;
+-            updateEnabledOnlyButton.addEventListener('click', () => updateAction(false));
+
+             const toggleAllExtensionsButton = document.createElement('div');
+             toggleAllExtensionsButton.classList.add('menu_button', 'menu_button_icon');
+@@ -1263,7 +1246,7 @@
+                 await showExtensionsDetails();
+             });
+
+-            toolbar.append(updateAllButton, updateEnabledOnlyButton, flexExpander, sortOrderButton);
++            toolbar.append(flexExpander, sortOrderButton);
+             thirdPartyToolbar.append(restoreBulkToggledExtensionsButton, toggleAllExtensionsButton);
+             extensionsMenu.prepend(toolbar);
+         }
+@@ -1312,7 +1295,6 @@
+         });
+         popupPromise = popup.show();
+         popup.content.scrollTop = initialScrollTop;
+-        checkForUpdatesManual(sortFn, abortController.signal).finally(() => loadingEl.remove());
+     } catch (error) {
+         toastr.error(t`Error loading extensions. See browser console for details.`);
+         console.error(error);
+@@ -1806,10 +1788,6 @@
+         namesWithoutManifest.forEach(name => delete extensionTypes[name]);
+     }
+
+-    if (versionChanged && enableAutoUpdate) {
+-        await autoUpdateExtensions(false);
+-    }
+-
+     await activateExtensions();
+     if (extension_settings.autoConnect && extension_settings.apiUrl) {
+         connectToApi(extension_settings.apiUrl);
+@@ -2229,41 +2207,8 @@
+  * @param {string} [suggestUrl] Suggested URL to install
+  * @returns {Promise<void>}
+  */
+-export async function openThirdPartyExtensionMenu(suggestUrl = '') {
+-    const isCurrentUserAdmin = isAdmin();
+-    const html = await renderTemplateAsync('installExtension', { isCurrentUserAdmin });
+-    const okButton = isCurrentUserAdmin ? t`Install just for me` : t`Install`;
+-
+-    let global = false;
+-    const installForAllButton = {
+-        text: t`Install for all users`,
+-        appendAtEnd: false,
+-        action: async () => {
+-            global = true;
+-            await popup.complete(POPUP_RESULT.AFFIRMATIVE);
+-        },
+-    };
+-    /** @type {import('./popup.js').CustomPopupInput} */
+-    const branchNameInput = {
+-        id: 'extension_branch_name',
+-        label: t`Branch or tag name (optional)`,
+-        type: 'text',
+-        tooltip: 'e.g. main, dev, v1.0.0',
+-    };
+-
+-    const customButtons = isCurrentUserAdmin ? [installForAllButton] : [];
+-    const customInputs = [branchNameInput];
+-    const popup = new Popup(html, POPUP_TYPE.INPUT, suggestUrl ?? '', { okButton, customButtons, customInputs });
+-    const input = await popup.show();
+-
+-    if (!input) {
+-        console.debug('Extension install cancelled');
+-        return;
+-    }
+-
+-    const url = String(input).trim();
+-    const branchName = String(popup.inputResults.get('extension_branch_name') ?? '').trim();
+-    await installExtension(url, global, branchName);
++export async function openThirdPartyExtensionMenu() {
++    toastr.info(t`Extensions are included with the iOS app.`);
+ }
+
+ /**
+--- a/public/script.js
++++ b/public/script.js
+@@ -187,7 +187,7 @@
+ } from './scripts/utils.js';
+ import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
+
+-import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
++import { cancelDebouncedMetadataSave, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
+ import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
+ import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
+ import {
+@@ -783,7 +783,6 @@
+     initAccessibility();
+     initSwipePicker();
+     addDebugFunctions();
+-    doDailyExtensionUpdatesCheck();
+     await eventSource.emit(event_types.APP_INITIALIZED);
+     await initLoaderHandle.hide();
+     await fixViewport();
+--- a/public/scripts/extensions/assets/index.js
++++ b/public/scripts/extensions/assets/index.js
+@@ -8,7 +8,7 @@
+ import { deleteExtension, EMPTY_AUTHOR, extensionNames, getAuthorFromUrl, getContext, installExtension, renderExtensionTemplateAsync, isOfficialExtension } from '../../extensions.js';
+ import { POPUP_TYPE, Popup, callGenericPopup } from '../../popup.js';
+ import { accountStorage } from '../../util/AccountStorage.js';
+-import { escapeHtml, flashHighlight, getStringHash, isValidUrl } from '../../utils.js';
++import { escapeHtml, getStringHash, isValidUrl } from '../../utils.js';
+ import { t, translate } from '../../i18n.js';
+ import { SlashCommandParser } from '/scripts/slash-commands/SlashCommandParser.js';
+ export { MODULE_NAME };
+@@ -254,7 +254,7 @@
+
+     console.debug(DEBUG_PREFIX, 'Updated available assets to', availableAssets);
+     // First extensions, then everything else
+-    const assetTypes = Object.keys(availableAssets).sort((a, b) => (a === 'extension') ? -1 : (b === 'extension') ? 1 : 0);
++    const assetTypes = Object.keys(availableAssets).filter(type => type !== 'extension');
+
+     $('#assets_type_select').empty();
+     $('#assets_search').val('');
+@@ -299,12 +299,6 @@
+         }
+         await populateAssetsMenu(json);
+     } catch (error) {
+-        // Info hint if the user maybe... likely accidentally was trying to install an extension and we wanna help guide them? uwu :3
+-        const installButton = $('#third_party_extension_button');
+-        flashHighlight(installButton, 10_000);
+-        toastr.info('Click the flashing button at the top right corner of the menu.', 'Trying to install a custom extension?', { timeOut: 10_000 });
+-
+-        // Error logged after, to appear on top
+         console.error(error);
+         toastr.error('Problem with assets URL', 'Cannot get assets list');
+         $('#assets-connect-button').addClass('fa-plug-circle-exclamation');
+@@ -540,13 +534,6 @@
+     const charactersButton = windowHtml.find('#assets-characters-button');
+     charactersButton.on('click', async function () {
+         openCharacterBrowser(false);
+-    });
+-
+-    const installHintButton = windowHtml.find('.assets-install-hint-link');
+-    installHintButton.on('click', async function () {
+-        const installButton = $('#third_party_extension_button');
+-        flashHighlight(installButton, 5000);
+-        toastr.info(t`Click the flashing button to install extensions.`, t`How to install extensions?`);
+     });
+
+     const connectButton = windowHtml.find('#assets-connect-button');
+--- a/public/scripts/extensions/assets/window.html
++++ b/public/scripts/extensions/assets/window.html
+@@ -1,27 +1,13 @@
+ <div id="assets_ui">
+     <div class="inline-drawer">
+         <div class="inline-drawer-toggle inline-drawer-header">
+-            <b data-i18n="Download Extensions & Assets">Download Extensions & Assets</b>
++            <b data-i18n="Assets">Assets</b>
+             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+         </div>
+         <div class="inline-drawer-content">
+-            <small>
+-                <span data-i18n="Load a custom asset list or select">
+-                    Load a custom asset list or select
+-                </span>
+-                <a class="assets-install-hint-link" data-i18n="Install extension">Install&nbsp;Extension</a>
+-                <span data-i18n="to install 3rd party extensions.">
+-                    to install 3rd party extensions.
+-                </span>
+-            </small>
+             <div class="assets-url-block m-b-1 m-t-1">
+                 <label for="assets-json-url-field" data-i18n="Assets URL">Assets URL</label>
+-                <small data-i18n="[title]load_asset_list_desc" title="Load a list of extensions & assets based on an asset list file.
+-
+-The default Asset URL in this field points to the list of offical first party extensions and assets.
+-If you have a custom asset list, you can insert it here.
+-
+-To install a single 3rd party extension, use the &quot;Install Extensions&quot; button on the top right.">
++                <small>
+                     <span data-i18n="Load an asset list">Load an asset list</span>
+                     <div class="fa-solid fa-circle-info opacity50p"></div>
+                 </small>
+--- a/public/scripts/backgrounds.js
++++ b/public/scripts/backgrounds.js
+@@ -1,6 +1,6 @@
+ import { Fuse, localforage } from '../lib.js';
+ import { characters, chat_metadata, eventSource, event_types, generateQuietPrompt, getCurrentChatId, getRequestHeaders, getThumbnailUrl, saveMetadata, saveSettingsDebounced, this_chid } from '../script.js';
+-import { openThirdPartyExtensionMenu, saveMetadataDebounced } from './extensions.js';
++import { saveMetadataDebounced } from './extensions.js';
+ import { SlashCommand } from './slash-commands/SlashCommand.js';
+ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
+ import { createThumbnail, flashHighlight, getBase64Async, stringFormat, debounce, setupScrollToTop, saveBase64AsFile, getFileExtension, sortIgnoreCaseAndAccents } from './utils.js';
+@@ -1515,11 +1515,7 @@
+         return;
+     }
+     if (typeof globalThis.convertVideoToAnimatedWebp !== 'function') {
+-        toastr.warning(t`Click here to install the Video Background Loader extension`, t`Video background uploads require a downloadable add-on`, {
+-            timeOut: 0,
+-            extendedTimeOut: 0,
+-            onclick: () => openThirdPartyExtensionMenu('https://github.com/SillyTavern/Extension-VideoBackgroundLoader'),
+-        });
++        toastr.warning(t`Video background conversion is unavailable on iOS.`);
+         return;
+     }
+
+--- a/public/scripts/extensions/shared.js
++++ b/public/scripts/extensions/shared.js
+@@ -1,5 +1,5 @@
+ import { CONNECT_API_MAP, createModelIcon, getRequestHeaders, substituteParams } from '../../script.js';
+-import { extension_settings, openThirdPartyExtensionMenu } from '../extensions.js';
++import { extension_settings } from '../extensions.js';
+ import { t } from '../i18n.js';
+ import { oai_settings, proxies, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT } from '../openai.js';
+ import { SECRET_KEYS, secret_state } from '../secrets.js';
+@@ -318,11 +318,10 @@
+     if (!('llm' in SillyTavern)) {
+         const warningKey = 'webllm_extension_warning_shown';
+         if (!sessionStorage.getItem(warningKey)) {
+-            toastr.error('WebLLM extension is not installed. Click here to install it.', 'WebLLM', {
++            toastr.error('WebLLM is unavailable on iOS.', 'WebLLM', {
+                 timeOut: 0,
+                 extendedTimeOut: 0,
+                 preventDuplicates: true,
+-                onclick: () => openThirdPartyExtensionMenu('https://github.com/SillyTavern/Extension-WebLLM'),
+             });
+             sessionStorage.setItem(warningKey, '1');
+         }
+--- a/public/scripts/extensions/vectors/settings.html
++++ b/public/scripts/extensions/vectors/settings.html
+@@ -81,7 +81,7 @@
+                     </div>
+                 </div>
+                 <div>
+-                    Requires the WebLLM extension to be installed. Click <a href="#" id="vectors_webllm_install">here</a> to install.
++                    WebLLM is unavailable on iOS.
+                 </div>
+             </div>
+             <div class="flex-container flexFlowColumn" id="ollama_vectorsModel">
+--- a/public/scripts/extensions/vectors/index.js
++++ b/public/scripts/extensions/vectors/index.js
+@@ -19,7 +19,6 @@
+     modules,
+     renderExtensionTemplateAsync,
+     doExtrasFetch, getApiUrl,
+-    openThirdPartyExtensionMenu,
+ } from '../../extensions.js';
+ import { collapseNewlines, registerDebugFunction } from '../../power-user.js';
+ import { SECRET_KEYS, secret_state } from '../../secrets.js';
+@@ -2044,17 +2043,6 @@
+         $('#dialogue_popup_input').val(presetModel);
+     });
+
+-    $('#vectors_webllm_install').on('click', (e) => {
+-        e.preventDefault();
+-        e.stopPropagation();
+-
+-        if (Object.hasOwn(SillyTavern, 'llm')) {
+-            toastr.info('WebLLM is already installed');
+-            return;
+-        }
+-
+-        openThirdPartyExtensionMenu('https://github.com/SillyTavern/Extension-WebLLM');
+-    });
+
+     $('#vectors_webllm_model').on('input', () => {
+         settings.webllm_model = String($('#vectors_webllm_model').val());

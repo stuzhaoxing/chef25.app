@@ -1,0 +1,27 @@
+--- a/public/scripts/extensions/third-party/SillyTavern-PocketTavern/src/views/about.js
++++ b/public/scripts/extensions/third-party/SillyTavern-PocketTavern/src/views/about.js
+@@ -27,13 +27,8 @@
+                 h('div', { class: 'pt-about-name', role: 'heading', 'aria-level': '2', text: 'Pocket Tavern' }),
+                 h('div', { class: 'pt-about-version', raw: `v${actions.version}` }),
+             ]));
+-            const update = listRow({ title: 'Update Pocket Tavern', subtitle: 'Check for and install the latest version', icon: 'download', end: 'picker', value: `v${actions.version}`, onClick: () => actions.updatePocketTavern(update) });
+-            const install = actions.installApp();
+             body.append(listGroup({ header: 'Updates', rows: [
+                 listRow({ title: "What's new", subtitle: 'Recent changes and new features', icon: 'star', onClick: actions.openWhatsNew }),
+-                update,
+-                listRow({ title: 'SillyTavern updates', subtitle: 'Check your SillyTavern version and how to update', icon: 'refresh', onClick: actions.openSillyTavernUpdates }),
+-                install ? listRow({ title: 'Install as an app', subtitle: 'Opens full screen from your home screen.', icon: 'download', onClick: install }) : null,
+             ].filter(Boolean) }));
+             body.append(listGroup({ header: 'Help', rows: [
+                 listRow({ title: 'Guide', subtitle: 'How to use Pocket Tavern', icon: 'book', end: 'none', onClick: () => actions.openLink(`${REPO}/blob/main/docs/guide.md`) }),
+--- a/public/scripts/extensions/third-party/SillyTavern-PocketTavern/src/views/pocket-tavern.js
++++ b/public/scripts/extensions/third-party/SillyTavern-PocketTavern/src/views/pocket-tavern.js
+@@ -59,8 +59,5 @@
+         { key: 'serverWatch', id: 'pt_server', label: 'Connection check', hint: 'Shows a banner when SillyTavern stops answering, for example when Termux was closed.' },
+         { key: 'keepAwake', id: 'pt_awake', label: 'Keep screen on while replying', hint: 'The screen stays on until the reply is finished.' },
+         { key: 'haptics', id: 'pt_haptics', label: 'Vibration', hint: 'A short buzz on send and tab taps (Android).', only: 'vibrate' },
+-    ] },
+-    { title: 'Updates', switches: [
+-        { key: 'autoReload', id: 'pt_autoreload', label: 'Reload after updates', hint: 'After Pocket Tavern updates, the page reloads by itself once nothing is in progress.' },
+     ] },
+ ];

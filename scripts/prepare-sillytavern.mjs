@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   access,
   cp,
@@ -33,21 +33,11 @@ function git(...args) {
   execFileSync("git", ["-C", source, ...args], { stdio: "inherit" });
 }
 
-let hasOrigin = true;
-try {
-  git("remote", "get-url", "origin");
-} catch {
-  hasOrigin = false;
-}
-if (!hasOrigin)
-  git(
-    "remote",
-    "add",
-    "origin",
-    `https://github.com/${lock.sillyTavern.repository}.git`,
-  );
-git("fetch", "--depth=1", "origin", lock.sillyTavern.commit);
-git("checkout", "--force", "--detach", "FETCH_HEAD");
+const { commit, repository } = lock.sillyTavern;
+const cachedCommit = spawnSync("git", ["-C", source, "cat-file", "-e", commit + "^{commit}"]);
+if (cachedCommit.status !== 0)
+  git("fetch", "--depth=1", `https://github.com/${repository}.git`, commit);
+git("checkout", "--force", "--detach", commit);
 
 const packageJson = JSON.parse(
   await readFile(path.join(source, "package.json"), "utf8"),
@@ -144,6 +134,14 @@ await writeFile(
     2,
   ) + "\n",
 );
+
+if (platform === "ios") {
+  execFileSync(process.execPath, [
+    path.join(root, "scripts/prepare-pocket-tavern.mjs"),
+    path.join(destination, "public/scripts/extensions/third-party/SillyTavern-PocketTavern"),
+  ], { stdio: "inherit" });
+  execFileSync(process.execPath, [path.join(root, "runtime/ios/prepare.mjs"), destination], { stdio: "inherit" });
+}
 
 await access(path.join(destination, "server.js"));
 console.log(

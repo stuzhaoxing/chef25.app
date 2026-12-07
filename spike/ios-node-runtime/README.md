@@ -2,28 +2,18 @@
 
 This app runs the upstream SillyTavern 1.19.0 `server.js` inside an iOS app
 through `NodeMobile.xcframework`. The release pipeline locks Node.js 24.22.1.
-The app first opens a Chef25 launcher shell; its primary action starts Node.js
-on a background thread, waits
-for `http://127.0.0.1:8123/version`, and then opens the original UI in
-`WKWebView`.
+The system launch screen and the runtime share `LaunchScreen.storyboard`, which
+shows the frost-white TavTale double T on an indigo tile and the Chef25 credit on the Pocket dark theme’s
+background (`#0E0F12`) until the Tavern page finishes loading.
+At launch the app starts Node.js on a background thread and polls
+`http://127.0.0.1:8123/version`. Once the local server is ready,
+`WKWebView` opens the Tavern with the bundled Pocket Tavern interface. User data lives in
+`Documents/chef25-data/`. The [mobile README](../../README.md) describes
+the account reset options available in the Tavern.
 
-The shell provides a Desktop-inspired home, runtime status, the Tavern entry,
-the app-private data directory, the Chinese usage guide, settings/about
-information, and a push-aside drawer opened from the top-left menu or a left-edge pan.
-The drawer tracks horizontal dragging, has a scrollable menu and a fixed About
-entry at the bottom. The home shows startup status only on its primary button and opens the Tavern
-automatically once ready, provided the user has stayed on the home page. The light
-“返回小厨” bubble can be dragged and snaps to the nearer side in about 491 ms;
-a drag never triggers its return action. Reduced-motion settings disable the snap
-animation. The home mascot loops automatically while the home is
-visible and the app is active; system reduced-motion settings are respected.
-
-Settings includes a destructive local-data reset with an exact `确认重置` confirmation.
-If Node has started in this process, reset is deferred until a full app termination
-and relaunch; backgrounding is insufficient. Pending/failed resets block startup
-and retry on launch. See the [root README](../../README.md) for deletion scope
-and platform-specific termination steps. Port editing, ZIP transfer and updates
-remain unimplemented.
+In Pocket Tavern's phone layout, the header and tab bar backgrounds extend into
+the iPhone safe areas. Their controls respect the system insets, and status bar
+icons follow the active theme. The original SillyTavern layout uses an inset viewport.
 
 The committed source is a test harness, not a production client. Current
 simulator and iPhone results, evidence hashes, and known limits are recorded in
@@ -71,8 +61,6 @@ xcrun devicectl device process launch --device "$IOS_CORE_DEVICE_ID" \
   --terminate-existing --console com.chef25.mobile.node-spike
 ```
 
-When `CHEF25_UI_TEST_MESSAGE` is present, the harness auto-starts so existing
-automation can enter the Tavern without a tap. The three test environment
-variables read by the host are
-`CHEF25_UI_TEST_MESSAGE`, `CHEF25_UI_TEST_API_URL`, and
-`CHEF25_UI_TEST_MODEL`.
+Set `CHEF25_UI_TEST_MESSAGE` to submit a test message after the Tavern loads.
+The optional `CHEF25_UI_TEST_API_URL` and `CHEF25_UI_TEST_MODEL` configure the
+test API and model.

@@ -70,14 +70,13 @@ xcrun --sdk "$SDK_NAME" clang \
     -c "$SCRIPT_DIR/NodeRunner.m" \
     -o "$OUT_DIR/objects/NodeRunner.o"
 
-xcrun --sdk "$SDK_NAME" swiftc \
+xcrun --sdk "$SDK_NAME" swiftc -D DEBUG \
     -parse-as-library \
     -target "$CLANG_TARGET" \
     -sdk "$SDK_PATH" \
     -F "$FRAMEWORK_DIR" \
     -import-objc-header "$SCRIPT_DIR/NodeRunner.h" \
     "$SCRIPT_DIR/AppDelegate.swift" \
-    "$SCRIPT_DIR/MascotMotion.swift" \
     "$OUT_DIR/objects/NodeRunner.o" \
     -framework NodeMobile \
     -framework UIKit \
@@ -87,11 +86,18 @@ xcrun --sdk "$SDK_NAME" swiftc \
     -o "$APP_PATH/$APP_NAME"
 
 ditto "$SCRIPT_DIR/Info.plist" "$APP_PATH/Info.plist"
-for icon in "$SCRIPT_DIR"/icons/AppIcon*.png; do
-    ditto "$icon" "$APP_PATH/${icon:t}"
-done
+xcrun ibtool --errors --warnings --notices --target-device iphone \
+    --sdk "$SDK_PATH" --minimum-deployment-target "$MIN_IOS" \
+    --compile "$APP_PATH/LaunchScreen.storyboardc" "$SCRIPT_DIR/LaunchScreen.storyboard"
+xcrun actool "$SCRIPT_DIR/Assets.xcassets" \
+    --platform "$SDK_NAME" --minimum-deployment-target "$MIN_IOS" \
+    --target-device iphone --app-icon AppIcon --compile "$APP_PATH" \
+    --output-partial-info-plist "$OUT_DIR/icon-info.plist"
+(cd "$OUT_DIR" && /usr/libexec/PlistBuddy -c "Merge icon-info.plist" "$APP_NAME.app/Info.plist")
 ditto "$FRAMEWORK_PATH" "$APP_PATH/Frameworks/NodeMobile.framework"
 ditto "$ST_SOURCE" "$APP_PATH/nodejs-project"
+node "$REPO_ROOT/scripts/prepare-pocket-tavern.mjs" "$APP_PATH/nodejs-project/public/scripts/extensions/third-party/SillyTavern-PocketTavern"
+node "$REPO_ROOT/runtime/ios/prepare.mjs" "$APP_PATH/nodejs-project"
 ditto "$SCRIPT_DIR/WebAssemblyTiktokenBootstrap.cjs" \
     "$APP_PATH/nodejs-project/.chef25-runtime/WebAssemblyTiktokenBootstrap.cjs"
 ditto "$SCRIPT_DIR/tiktoken-wasmless.cjs" \

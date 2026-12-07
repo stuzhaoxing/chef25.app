@@ -94,6 +94,12 @@ Action 能自动上传构建，但公开链接仍取决于 Apple 侧状态。首
 上传不要求该变量；完整 `publish=true` 在缺少链接时会在构建开始前失败。工作流不会
 伪造链接或绕过审核。
 
+## iOS App Store 正式版本
+
+在 `main` 用 `testflight_only=true` 上传已验证的 iPhone 候选包。Apple 处理完成后，在 App Store Connect 的同一 App 记录中创建或打开 iOS 版本，选择与候选提交对应的版本号和构建号。这一步不会切换 Android 官网下载。
+
+为目标语言填写描述、关键词、支持网址和隐私政策，上传展示实际功能的 iPhone 截图。填写审核联系人及审核员使用自配模型服务所需的测试说明；测试凭据仅填入 Apple 的私密审核资料。核对价格、发行地区、年龄分级、隐私披露和发布方式，完成后将版本加入审核并提交。以上传处理、等待审核、审核通过及商店实际可下载分别确认进度。[Apple 提交说明](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/) · [截图规格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+
 ## R2 路径
 
 Mobile 使用与 Desktop 分开的命名空间：

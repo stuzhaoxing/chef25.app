@@ -23,9 +23,9 @@
 ICU 会让服务在启动时失败。因此本次没有把 Node.js 18 作为完成条件，而是使用
 nodejs-mobile v24 patchstack 构建了实际 iOS runtime。
 
-## 运行结构
+## 2026-11-04 验证时的运行结构
 
-`spike/ios-node-runtime` 是一个最小 UIKit 宿主：
+当时的 `spike/ios-node-runtime` 使用以下 UIKit 启动流程。当前行为见 [iOS 宿主说明](../spike/ios-node-runtime/README.md)。
 
 1. 启动后先显示 25小厨移动端首页，不自动打开酒馆；
 2. 用户点击「一键启动酒馆」后，在名为 `Chef25 Node.js` 的后台线程调用
@@ -146,3 +146,32 @@ xcrun devicectl device process launch --device "$IOS_CORE_DEVICE_ID" \
 - 没有逐一验证 SillyTavern 的所有扩展、插件、供应商 API、文件导入和媒体处理。
 - 没有证明依赖 `child_process` 或完整 WebAssembly/JIT 的服务端功能可运行。
 - 当前 577 MiB 的 App 包仍是可行性 harness，不能直接作为产品体积或架构结论。
+
+## TavTale 0.1.5 的扩展边界
+
+iOS 归档使用 Node.js Mobile 24.22.1-0、SillyTavern 1.19.0 与 Pocket Tavern 3.4.0。扩展发现和静态资源都从应用包取，已有用户目录中的扩展继续保存在原处。用户可在「管理扩展」启停 Pocket Tavern；安装、更新、切换分支等操作不属于 iOS 版的接口。应用包更新时随包替换扩展。
+
+构建缓存准备后可用临时数据执行本机回归：
+
+```sh
+node scripts/prepare-sillytavern.mjs ios
+node runtime/ios/verify-extensions.mjs .build/sillytavern-ios
+```
+
+该回归启动真实本机服务，在临时目录中放置独立扩展和与 Pocket Tavern 同名的扩展。它检查发现结果、随包资源的字节内容、变更接口的返回值及测试结束前原文件的内容。iOS 宿主仅在 Debug 编译 UI 自动化和测试截图逻辑。
+
+### 模型服务授权
+
+在 iOS 上浏览本地角色、会话和世界书可以离线进行。核心模型连接和聊天生成需要向外部 HTTP(S) 地址发送请求时，授权框会显示实际接收方的协议、主机与端口，说明可能发送的认证信息、消息、角色设定、聊天历史及附件。授权仅保存在当前 App 进程内，按本地酒馆用户和接收方区分，可在设置的「模型服务授权」中撤销。拒绝、关闭请求或等待超时都不会向待授权接收方发送数据。
+
+授权覆盖内置聊天补全、文本补全、Kobold、NovelAI、Horde 等模型路由使用的出站传输；独立扩展和其他网络功能须分别验证。常规传输遇到不同接收方的重定向会重新询问；Horde SDK 使用的原生 fetch 在受保护请求中拒绝自动重定向。恢复首页上次选择的 Horde 选项时不自动连接，用户主动选择服务或刷新列表时才开始发现模型。
+
+在上述 iOS 构建缓存准备完成后执行 `node runtime/ios-model-consent/verify.mjs .build/sillytavern-ios`。该回归启动带临时数据的酒馆进程和两个本机假模型服务，检查拒绝、接受、跨接收方重定向和撤销时对端实际收到的请求。
+
+## 2026-12-07 归档及隐私清单复核
+
+本机使用 Xcode 26.6、iPhoneOS 26.5 SDK 完成 iPhone arm64 的未签名 Release 归档。归档内包含 NodeMobile.framework、酒馆服务端、Pocket Tavern 和应用的 PrivacyInfo.xcprivacy。签名、App Store Connect 处理状态及真机验收须另行记录。
+
+应用清单的用户内容类别采用 Apple 定义的 `NSPrivacyCollectedDataTypeOtherUserContent`。[Apple 的数据类别](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype)
+
+锁定的 iOS ZIP 未提供 NodeMobile.framework 自身的隐私清单。[上游发布](https://github.com/fogtape/nodejs-mobile/releases/tag/v24.22.1-0)的源树含 [OpenSSL 清单](https://github.com/fogtape/nodejs-mobile/blob/b5bcc8d8e70f055333cd5efc317e3eb55bf0c9a5/deps/openssl/openssl/os-dep/Apple/PrivacyInfo.xcprivacy)和 [Abseil 清单](https://github.com/fogtape/nodejs-mobile/blob/b5bcc8d8e70f055333cd5efc317e3eb55bf0c9a5/deps/v8/third_party/abseil-cpp/PrivacyInfo.xcprivacy)，它们分别描述各自组件。归档内的 arm64 动态库包含文件元数据 API、V8 和 libuv 的单调时钟调用，以及 libuv 和 SQLite 的 `statfs` / `fstatfs` 调用。符号及调用位置可以从二进制验证；开发者仍需核实用途并为该框架提供对应清单。Apple DTS 已说明现有磁盘空间理由不涵盖 SQLite 的文件系统辨识与锁选择。正式提审前应取得上游合适的构建或就该用途向 Apple 确认。[Apple 的动态库清单要求](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) · [Apple DTS 对 SQLite 的答复](https://developer.apple.com/forums/thread/861564)

@@ -1,0 +1,38 @@
+#tavtale-model-dialog {
+    box-sizing: border-box;
+    width: min(90vw, 28rem);
+    max-height: 75vh;
+    max-height: 75dvh;
+    margin: auto;
+    padding: 1.3rem;
+    overflow: auto;
+    color: #f1f3ff;
+    background: #1b2031;
+    border: 1px solid #566383;
+    border-radius: 16px;
+    font: 16px/1.5 -apple-system, sans-serif;
+    text-align: start;
+    color-scheme: dark;
+}
+#tavtale-model-dialog::backdrop { background: rgb(4 8 20 / 70%); }
+#tavtale-model-dialog h2 { margin: 0 0 .8rem; font-size: 1.15rem; }
+#tavtale-model-dialog p { margin: .75rem 0; }
+#tavtale-model-dialog code { overflow-wrap: anywhere; color: #c4d0ff; }
+#tavtale-model-dialog .tt-actions, #tavtale-model-dialog .tt-recipient {
+    display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-top: .8rem;
+}
+#tavtale-model-dialog button {
+    margin: .3rem 0; min-height: 44px; padding: .4rem 1rem;
+    font: inherit; color: #f1f3ff; background: #313b53; border: 0; border-radius: 10px;
+}
+#tavtale-model-dialog .tt-primary { background: #334cb0; }
+#tavtale-model-dialog button:disabled { opacity: .6; }
+
+#tavtale-model-dialog:not([open]) { display: none; }
+#tavtale-model-backdrop:not([hidden]) {
+    position: fixed; inset: 0; z-index: 2147483646; background: rgb(4 8 20 / 70%);
+}
+#tavtale-model-backdrop:not([hidden]) + #tavtale-model-dialog[open] {
+    display: block; position: fixed; z-index: 2147483647; top: 50%; left: 50%;
+    margin: 0; transform: translate(-50%, -50%);
+}
