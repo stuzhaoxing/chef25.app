@@ -30,7 +30,10 @@ await mkdir(path.dirname(destination), { recursive: true });
 const staged = await mkdtemp(destination + ".tmp-");
 try {
   execFileSync("tar", ["-xf", "-", "-C", staged], { input: archive });
-  execFileSync("patch", ["-f", "-F", "0", "-p1", "-i", path.join(root, "runtime/pocket-tavern/ios-chat-home.patch")], { cwd: staged });
+  execFileSync("git", [
+    "--git-dir", cache, "--work-tree", staged, "apply",
+    path.join(root, "runtime/pocket-tavern/ios-chat-home.patch"),
+  ], { cwd: staged, stdio: "inherit" });
   const searchStyle = await readFile(path.join(root, "runtime/pocket-tavern/settings-search.css"), "utf8");
   await appendFile(path.join(staged, "style.css"), "\n" + searchStyle);
   await rm(destination, { force: true, recursive: true });
