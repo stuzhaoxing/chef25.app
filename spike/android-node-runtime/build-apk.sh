@@ -9,7 +9,7 @@ if [[ "$MODE" != "debug" && "$MODE" != "release" ]]; then
     exit 2
 fi
 
-ST_SOURCE="${ST_SOURCE:-/tmp/chef25-st}"
+ST_SOURCE="${ST_SOURCE:-$REPO_ROOT/.build/sillytavern-android}"
 LIB_NODE="${LIB_NODE:-$REPO_ROOT/.build/nodejs-mobile/android/bin/arm64-v8a/libnode.so}"
 JS_TIKTOKEN_ROOT="${JS_TIKTOKEN_ROOT:-$REPO_ROOT/runtime/js-tiktoken}"
 RUNTIME_ROOT="${RUNTIME_ROOT:-$REPO_ROOT/.build/android-runtime}"
@@ -28,7 +28,7 @@ else
 fi
 
 if [[ ! -f "$ST_SOURCE/server.js" || ! -d "$ST_SOURCE/node_modules" ]]; then
-    printf 'SillyTavern source is not prepared at %s\n' "$ST_SOURCE" >&2
+    printf 'SillyTavern source is not prepared at %s\nRun: node "%s/scripts/prepare-sillytavern.mjs" android\n' "$ST_SOURCE" "$REPO_ROOT" >&2
     exit 2
 fi
 
@@ -103,6 +103,17 @@ fi
     cd "$PACKAGE_ROOT/SillyTavern"
     zip -qry "$ASSET_ZIP" .
 )
+LAYOUT_ASSETS="$RUNTIME_ROOT/SillyTavern-PocketTavern"
+node "$REPO_ROOT/scripts/prepare-pocket-tavern.mjs" "$LAYOUT_ASSETS"
+POCKET_ZIP="$SCRIPT_DIR/app/src/main/assets/pocket-tavern.zip"
+rm -f "$POCKET_ZIP"
+(
+    cd "$LAYOUT_ASSETS"
+    zip -Xqr "$POCKET_ZIP" .
+)
+# Retire the two formerly generated CSS-extension assets from incremental builds.
+rm -f "$SCRIPT_DIR/app/src/main/assets/chef25-mobile-layout/"{manifest.json,style.css}
+
 cp "$LIB_NODE" "$JNI_LIBRARY"
 
 (

@@ -1,10 +1,14 @@
-name: Build and publish mobile preview
+name: Build and publish mobile
 
 on:
   workflow_dispatch:
     inputs:
       publish:
         description: Upload to TestFlight/R2 and create a GitHub pre-release
+        type: boolean
+        default: false
+      android_stable:
+        description: Publish the signed Android APK to the website and GitHub as a stable release
         type: boolean
         default: false
       testflight_only:
@@ -45,12 +49,15 @@ jobs:
           version=$(node -p "require('./mobile-version.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build_number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-      - name: Check publication configuration
+      - name: Check release mode
+        if: (inputs.android_stable && (inputs.publish || inputs.testflight_only)) || (inputs.publish && inputs.testflight_only)
+        run: |
+          echo "Select only one release mode." >&2
+          exit 1
+      - name: Check Apple signing configuration
         if: inputs.publish || inputs.testflight_only
         shell: bash
         env:
-          PUBLISH: ${{ inputs.publish }}
-          TESTFLIGHT_ONLY: ${{ inputs.testflight_only }}
           APPLE_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
           APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
           APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
@@ -58,60 +65,43 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -eu
+          for name in APPLE_DISTRIBUTION_CERTIFICATE_BASE64 APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD \
+            APPLE_PROVISIONING_PROFILE_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID \
+            APP_STORE_CONNECT_PRIVATE_KEY_BASE64 APPLE_TEAM_ID; do
+            [[ -n "${!name}" ]] || { echo "Missing $name" >&2; exit 1; }
+          done
+      - name: Check TestFlight public link
+        if: inputs.publish
+        shell: bash
+        env:
+          TESTFLIGHT_PUBLIC_URL: ${{ vars.TESTFLIGHT_PUBLIC_URL }}
+        run: '[[ "$TESTFLIGHT_PUBLIC_URL" =~ ^https://testflight\.apple\.com/join/[A-Za-z0-9]+$ ]]'
+      - name: Check Android publishing configuration
+        if: inputs.publish || inputs.android_stable
+        shell: bash
+        env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          TESTFLIGHT_PUBLIC_URL: ${{ vars.TESTFLIGHT_PUBLIC_URL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CHEF25_R2_BUCKET: ${{ vars.CHEF25_R2_BUCKET }}
           CHEF25_DOWNLOAD_ORIGIN: ${{ vars.CHEF25_DOWNLOAD_ORIGIN }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          set -euo pipefail
-          if [[ "$PUBLISH" == "$TESTFLIGHT_ONLY" ]]; then
-            printf 'Choose either publish or testflight_only.\n' >&2
-            exit 1
-          fi
-          missing=()
-          for name in \
-            APPLE_DISTRIBUTION_CERTIFICATE_BASE64 \
-            APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD \
-            APPLE_PROVISIONING_PROFILE_BASE64 \
-            APP_STORE_CONNECT_KEY_ID \
-            APP_STORE_CONNECT_ISSUER_ID \
-            APP_STORE_CONNECT_PRIVATE_KEY_BASE64 \
-            APPLE_TEAM_ID; do
-            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          set -eu
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS \
+            ANDROID_KEY_PASSWORD CLOUDFLARE_ACCOUNT_ID CHEF25_R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+            [[ -n "${!name}" ]] || { echo "Missing $name" >&2; exit 1; }
           done
-          if [[ "$PUBLISH" == "true" ]]; then
-            for name in \
-            ANDROID_KEYSTORE_BASE64 \
-            ANDROID_KEYSTORE_PASSWORD \
-            ANDROID_KEY_ALIAS \
-            ANDROID_KEY_PASSWORD \
-            TESTFLIGHT_PUBLIC_URL \
-            CLOUDFLARE_ACCOUNT_ID \
-            CHEF25_R2_BUCKET \
-            CHEF25_DOWNLOAD_ORIGIN \
-            R2_ACCESS_KEY_ID \
-            R2_SECRET_ACCESS_KEY; do
-              if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
-            done
-          fi
-          if (( ${#missing[@]} )); then
-            printf 'Missing publication configuration: %s\n' "${missing[*]}" >&2
-            exit 1
-          fi
-          if [[ "$PUBLISH" == "true" ]]; then
-            [[ "$TESTFLIGHT_PUBLIC_URL" =~ ^https://testflight\.apple\.com/join/[A-Za-z0-9]+$ ]]
-            [[ "$CHEF25_DOWNLOAD_ORIGIN" == "https://download.chef25.com" ]]
-          fi
+          [[ "$CHEF25_DOWNLOAD_ORIGIN" == "https://download.chef25.com" ]]
 
   android:
     needs: validate
-    if: inputs.publish
+    if: ${{ !inputs.testflight_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     environment: mobile-release
@@ -142,7 +132,7 @@ jobs:
       - run: node scripts/fetch-node-mobile.mjs android
       - run: node scripts/prepare-sillytavern.mjs android
       - name: Prepare release signing
-        if: inputs.publish
+        if: inputs.publish || inputs.android_stable
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -153,7 +143,7 @@ jobs:
         shell: bash
         env:
           ST_SOURCE: ${{ github.workspace }}/.build/sillytavern-android
-          ANDROID_KEYSTORE_PATH: ${{ inputs.publish && format('{0}/chef25-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PATH: ${{ (inputs.publish || inputs.android_stable) && format('{0}/chef25-release.jks', runner.temp) || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -161,7 +151,7 @@ jobs:
           CHEF25_VERSION_CODE: ${{ needs.validate.outputs.build_number }}
         run: |
           chmod +x spike/android-node-runtime/gradlew spike/android-node-runtime/build-apk.sh
-          if [[ "${{ inputs.publish }}" == "true" ]]; then
+          if [[ "${{ inputs.publish || inputs.android_stable }}" == "true" ]]; then
             mode=release
           else
             mode=debug
@@ -170,7 +160,7 @@ jobs:
       - name: Verify Android package
         shell: bash
         env:
-          PUBLISH: ${{ inputs.publish }}
+          PUBLISH: ${{ inputs.publish || inputs.android_stable }}
         run: |
           set -euo pipefail
           if [[ "$PUBLISH" == "true" ]]; then
@@ -178,7 +168,8 @@ jobs:
           else
             source=spike/android-node-runtime/app/build/outputs/apk/debug/app-debug.apk
           fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$source"
+          signatures=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$source")
+          grep -Fxq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$signatures"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$source"
           scripts/verify-apk-16kb.sh "$source"
           mkdir -p artifacts/android
@@ -188,7 +179,7 @@ jobs:
           test "$(stat -c %s "$target")" -gt 100000000
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ inputs.publish && 'android-release' || 'android-debug' }}
+          name: ${{ (inputs.publish || inputs.android_stable) && 'android-release' || 'android-debug' }}
           path: artifacts/android/
           if-no-files-found: error
           retention-days: 14
@@ -196,6 +187,7 @@ jobs:
 
   ios:
     needs: validate
+    if: ${{ !inputs.android_stable }}
     runs-on: macos-26
     timeout-minutes: 75
     environment: mobile-release
@@ -394,12 +386,16 @@ jobs:
 
   publish:
     needs: [validate, android, ios]
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.validate.result == 'success' && needs.android.result == 'success' &&
+      ((inputs.android_stable && needs.ios.result == 'skipped') || (inputs.publish && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: mobile-release
     env:
       CHEF25_DOWNLOAD_ORIGIN: ${{ vars.CHEF25_DOWNLOAD_ORIGIN }}
+      ANDROID_STABLE: ${{ inputs.android_stable }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -413,13 +409,55 @@ jobs:
           name: android-release
           path: artifacts/android
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: inputs.publish
         with:
           name: ios-release
           path: artifacts/ios
+      - name: Verify Android upgrade from the currently published APK
+        if: inputs.android_stable
+        shell: bash
+        env:
+          CANDIDATE: artifacts/android/Chef25_${{ needs.validate.outputs.version }}_android-arm64.apk
+          BUILD_NUMBER: ${{ needs.validate.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          origin=https://download.chef25.com
+          previous="$RUNNER_TEMP/previous-mobile.json"
+          curl --fail --silent --show-error --retry 3 "$origin/downloads/mobile/latest.json" -o "$previous"
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$previous")
+          apk_path="/downloads/mobile/v$version/Chef25_${version}_android-arm64.apk"
+          [[ "$(jq -er '.android.url' "$previous")" == "$apk_path" ]]
+          expected_sha=$(jq -er '.android.sha256 | select(test("^[a-f0-9]{64}$"))' "$previous")
+          previous_apk="$RUNNER_TEMP/previous.apk"
+          curl --fail --silent --show-error --retry 3 "$origin$apk_path" -o "$previous_apk"
+          [[ "$(sha256sum "$previous_apk" | cut -d' ' -f1)" == "$expected_sha" ]]
+          signer_tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          apk_signers() {
+            "$signer_tool" verify --print-certs "$1" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort
+          }
+          previous_signers=$(apk_signers "$previous_apk")
+          current_signers=$(apk_signers "$CANDIDATE")
+          [[ -n "$previous_signers" && "$current_signers" == "$previous_signers" ]] || {
+            echo "Android signing certificate differs from the published APK." >&2
+            exit 1
+          }
+          aapt="$(dirname "$signer_tool")/aapt"
+          previous_package=$("$aapt" dump badging "$previous_apk" | sed -n '/^package: /p')
+          current_package=$("$aapt" dump badging "$CANDIDATE" | sed -n '/^package: /p')
+          package_pattern="^package: name='([^']+)' versionCode='([0-9]+)'"
+          [[ "$previous_package" =~ $package_pattern ]]
+          package_name=${BASH_REMATCH[1]}
+          previous_code=${BASH_REMATCH[2]}
+          [[ "$current_package" =~ $package_pattern ]]
+          [[ "${BASH_REMATCH[1]}" == "$package_name" && "${BASH_REMATCH[2]}" == "$BUILD_NUMBER" ]]
+          if [[ "$(sha256sum "$CANDIDATE" | cut -d' ' -f1)" != "$expected_sha" ]]; then
+            (( BUILD_NUMBER > previous_code )) || { echo "Android versionCode must increase." >&2; exit 1; }
+          fi
       - name: Create mobile distribution
         shell: bash
         env:
-          TESTFLIGHT_PUBLIC_URL: ${{ vars.TESTFLIGHT_PUBLIC_URL }}
+          TESTFLIGHT_PUBLIC_URL: ${{ inputs.publish && vars.TESTFLIGHT_PUBLIC_URL || '' }}
+          PREVIOUS_MOBILE_MANIFEST: ${{ runner.temp }}/previous-mobile.json
           MOBILE_BUILD_NUMBER: ${{ needs.validate.outputs.build_number }}
           MOBILE_APK: ${{ github.workspace }}/artifacts/android/Chef25_${{ needs.validate.outputs.version }}_android-arm64.apk
         run: |
@@ -433,6 +471,7 @@ jobs:
           "$RUNNER_TEMP/chef25-mobile-r2/bin/python" deploy/publish-mobile-r2.py artifacts/mobile-distribution --dry-run
       - name: Publish immutable R2 objects and activate manifest
         env:
+          PREVIOUS_MOBILE_MANIFEST: ${{ runner.temp }}/previous-mobile.json
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CHEF25_R2_BUCKET: ${{ vars.CHEF25_R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -471,7 +510,9 @@ jobs:
 
   github-release:
     needs: [validate, publish]
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (inputs.android_stable || inputs.publish) && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -486,14 +527,16 @@ jobs:
           name: mobile-distribution
           path: artifacts/mobile-distribution
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: inputs.publish
         with:
           name: ios-release
           path: artifacts/ios
-      - name: Create GitHub pre-release
+      - name: Create GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ANDROID_STABLE: ${{ inputs.android_stable }}
           VERSION: ${{ needs.validate.outputs.version }}
           BUILD_NUMBER: ${{ needs.validate.outputs.build_number }}
         run: |
@@ -505,21 +548,26 @@ jobs:
               exit 1
             }
           fi
-          cat > release-notes.md <<EOF
-          25小厨 Mobile 开发预览，构建号 $BUILD_NUMBER。
+          assets=(artifacts/mobile-distribution/*)
+          if [[ "$ANDROID_STABLE" == "true" ]]; then
+            title="TavTale Android $VERSION"
+            flags=(--latest)
+            echo "TavTale Android 正式版，构建号 $BUILD_NUMBER。官网下载提供经签名的 arm64 APK。" > release-notes.md
+          else
+            title="TavTale $tag（开发预览）"
+            flags=(--prerelease --latest=false)
+            assets+=(artifacts/ios/*.ipa)
+            cat > release-notes.md <<EOF
+          TavTale 开发预览，构建号 $BUILD_NUMBER。
 
           Android APK 已使用发布密钥签名并通过 APK v2 校验；iPhone 构建已上传 TestFlight。官网下载信息由同一份 distribution 激活。
           EOF
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; immutable R2 publication remains authoritative."
+            prerelease=$(gh release view "$tag" --json isPrerelease --jq '.isPrerelease')
+            [[ "$prerelease" != "$ANDROID_STABLE" ]] || { echo "Existing GitHub release has a different channel." >&2; exit 1; }
           else
-            gh release create "$tag" \
-              artifacts/mobile-distribution/* \
-              artifacts/ios/*.ipa \
-              --target "$GITHUB_SHA" \
-              --title "25小厨 Mobile $tag（开发预览）" \
-              --notes-file release-notes.md \
-              --prerelease \
-              --latest=false
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
+              --title "$title" --notes-file release-notes.md "${flags[@]}"
           fi
           gh release view "$tag" --json url --jq '.url' >> "$GITHUB_STEP_SUMMARY"

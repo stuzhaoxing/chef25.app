@@ -7,7 +7,9 @@
 和 SillyTavern `1.19.0`。2026-11-05 已在 Android 16 KB page size arm64 模拟器完成
 签名发布包、Custom API 流式回复、聊天落盘、Activity 重建、进程重启和 30 秒后台恢复验证。
 
-App 现在先显示 25小厨移动端首页，点击「一键启动酒馆」后才启动运行时；运行就绪后再由
+以下记录 2026-11-05 验证时的界面。当前行为见 [Android 宿主说明](../spike/android-node-runtime/README.md)。
+
+当时的 App 先显示 25小厨移动端首页，点击「一键启动酒馆」后才启动运行时；运行就绪后再由
 「进入酒馆」打开原版页面。外壳复用 Desktop 的 ChefHat Logo、厨师帽吉祥物、品牌色、
 字号、圆角和以下导航：
 

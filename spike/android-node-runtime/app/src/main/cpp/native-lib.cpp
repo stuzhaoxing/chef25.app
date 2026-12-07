@@ -71,9 +71,9 @@ NodeArguments CopyArguments(JNIEnv* env, jobjectArray arguments) {
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_chef25_mobile_nodespike_MainActivity_startNodeWithArguments(
+Java_com_chef25_mobile_nodespike_TavernRuntime_startNodeWithArguments(
     JNIEnv* env,
-    jobject,
+    jclass,
     jobjectArray arguments,
     jstring nodePath) {
     JniString nodePathUtf8(env, nodePath);

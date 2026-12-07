@@ -23,5 +23,10 @@
     "version": "1.19.0",
     "commit": "7e8663cd9c184a550b37238218bdd32c6efc68e9"
   },
-  "jsTiktokenVersion": "1.0.21"
+  "jsTiktokenVersion": "1.0.21",
+  "pocketTavern": {
+    "repository": "brabro1/SillyTavern-PocketTavern",
+    "version": "3.4.0",
+    "commit": "991152f51d8696603a05d16daafe9ed1252505e1"
+  }
 }

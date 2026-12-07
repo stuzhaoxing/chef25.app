@@ -1,0 +1,71 @@
+--- a/src/shell/chats-home.js
++++ b/src/shell/chats-home.js
+@@ -5,7 +5,8 @@
+ import { t } from '../core/i18n.js';
+ import { characterLibraryOpen } from '../compat/character-library.js';
+ import { currentShell } from './app-shell.js';
+-import { refreshOwnPage } from './page.js';
++import { IS_IOS } from './layout.js';
++import { openOwnPage, refreshOwnPage } from './page.js';
+ import { activeTabs, closePages, currentPageId, drawerById, extensionDrawers, openPage, pageInfo } from './pages.js';
+ import { openChatRowMenu } from '../st/chat-history.js';
+ import { CHAT, LOREBOOK_PICKER, WELCOME_RECENT_CHATS } from '../st/selectors.js';
+@@ -319,7 +320,8 @@
+         if (!deps.active() || currentPageId() !== 'pt-chats') return;
+         // Never wipe active search results while the user is typing a query in Search everything.
+         const activeInput = document.activeElement;
+-        if (activeInput?.matches?.('.pt-chats-search input') && activeInput.value.trim()) return;
++        if (activeInput?.matches?.('.pt-chats-search input')
++            && (activeInput.value.trim() || (IS_IOS && !deps.isWide()))) return;
+         refreshOwnPage();
+     }), 150);
+ }
+@@ -327,9 +329,11 @@
+ /** Welcome home screen while no chat is open, on both phone and desktop (issue #21). */
+ export function syncChatsWelcome() {
+     const want = deps.active() && deps.settings().appShell && deps.context().getCurrentChatId?.() === undefined;
+-    if (!want) {
++    if (!want || (IS_IOS && !deps.isWide())) {
+         chatsHome.empty?.remove();
+         chatsHome.empty = null;
++        // TavTale's iPhone home is the Chats list. Only fill an unoccupied page.
++        if (want && !currentPageId()) openOwnPage('pt-chats');
+         return;
+     }
+     const context = deps.context();
+--- a/src/shell/app-shell.js
++++ b/src/shell/app-shell.js
+@@ -642,7 +642,8 @@
+         deps.endStartWindow();
+         if (currentSheet()) closeSheet(true);
+         // Character Library's panel covers the chat and pages: any tab leaves it.
+-        if (closeCharacterLibrary() && id === 'chat') return;
++        if (closeCharacterLibrary() && id === 'chat'
++            && !(IS_IOS && !deps.isWide() && deps.context().getCurrentChatId?.() === undefined)) return;
+         if (id === 'chat') {
+             const open = currentPageId();
+             // Desktop: the list in the panel beside the chat; Chats again hides it.
+@@ -653,9 +654,9 @@
+                 else openPage('pt-chats');
+                 return;
+             }
+-            // Phone: tapping Chats toggles the Chats list over the Welcome home screen while no chat is open.
++            // On iPhone the list is the root. Reselecting it scrolls to the top.
+             if (open === 'pt-chats') {
+-                if (deps.context().getCurrentChatId?.() === undefined) closePages();
++                if (!IS_IOS && deps.context().getCurrentChatId?.() === undefined) closePages();
+                 else scrollOwnPageToTop();
+             } else if (!open && this.tabsOut) this.tuckAgain();
+             else {
+--- a/styles/compat/character-library.css
++++ b/styles/compat/character-library.css
+@@ -11,4 +11,9 @@
+     bottom: auto !important;
+     height: var(--pt-page-h) !important;
+     z-index: var(--pt-z-page) !important;
++}
++
++/* The iPhone Chats list remains mounted beneath the library, including when the library opens at startup. */
++html.pt-shell.pt-ios.pt-phone[data-pt-page="pt-chats"] #charlib-embedded-container {
++    z-index: calc(var(--pt-z-page) + 1) !important;
+ }

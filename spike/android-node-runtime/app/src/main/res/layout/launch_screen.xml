@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/launch_background"
+    android:clickable="true"
+    android:importantForAccessibility="no">
+
+    <ImageView
+        android:layout_width="@dimen/launch_mark_size"
+        android:layout_height="@dimen/launch_mark_size"
+        android:layout_gravity="center"
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitCenter"
+        android:src="@drawable/tavtale_mark" />
+
+    <TextView
+        android:id="@+id/launch_credit"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="24dp"
+        android:gravity="center"
+        android:singleLine="true"
+        android:text="@string/launch_credit"
+        android:textColor="@color/launch_credit"
+        android:textSize="13sp" />
+</FrameLayout>

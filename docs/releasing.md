@@ -7,7 +7,7 @@ Ubuntu/macOS runner 中构建 Android debug APK 与 iOS Simulator App。
 配置检查同时运行 Mobile R2 发布器的容量、不可变对象、清单和故障恢复测试。
 
 `.github/workflows/release.yml` 只允许在 `main` 人工触发，默认 `publish=false`、
-`testflight_only=false`：
+`testflight_only=false`、`android_stable=false`。三项互斥。
 
 1. 校验 `mobile-version.json`、`runtime.lock.json` 和本机发布脚本；
 2. 从固定 GitHub Release 下载 Node.js Mobile `24.22.1-0`，核对 SHA-256；
@@ -22,6 +22,12 @@ Ubuntu/macOS runner 中构建 Android debug APK 与 iOS Simulator App。
 7. 勾选 `publish` 时上传 iPhone 构建到 TestFlight，把 Android APK、完整清单、
    SHA256SUMS 和对应源码归档发布到 R2；
 8. 从公网重新读取并校验清单、长度、SHA-256 和 Range，再创建 GitHub Pre-release。
+
+### Android 官网正式版
+
+提高 `mobile-version.json` 和 `package.json` 的版本后，在 `main` 人工运行同一工作流，只选 `android_stable`。它使用现有 Android 发布密钥和连续的工作流构建号。发布前从官网下载上一版 APK，核对摘要、签名证书、包名与 versionCode，确保现有用户可以覆盖安装。
+
+发布器从当前清单沿用完整的 iOS TestFlight 记录，将 Android 正式版的 `preview` 置为 `false`。在 R2 锁内再次核对线上清单后，激活新版本并验证官网下载。GitHub 正式 Release 提供 APK、校验值和对应源码。Android 单端发布只需要 Android 签名和 R2 配置。
 
 Node 运行时锁在 `runtime.lock.json`。不要提交下载包、解压目录、
 `spike/android-node-runtime/libnode/`、assets 中的运行时 ZIP 或签名文件；这些都已在

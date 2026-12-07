@@ -56,14 +56,20 @@ def validate(folder):
         r"\d+\.\d+\.\d+", version
     ):
         raise ValueError("Invalid mobile release version")
-    if manifest.get("preview") is not True:
-        raise ValueError("Only preview distributions are currently accepted")
+    if type(manifest.get("preview")) is not bool:
+        raise ValueError("A boolean mobile preview flag is required")
     ios = manifest.get("ios", {})
     if ios.get("distribution") != "testflight" or not re.fullmatch(
         r"https://testflight\.apple\.com/join/[A-Za-z0-9]+",
         ios.get("url", ""),
     ):
         raise ValueError("A valid public TestFlight URL is required")
+    for record in (manifest, ios):
+        build_number = record.get("buildNumber")
+        if type(build_number) is not int or build_number <= 0:
+            raise ValueError("A positive integer build number is required")
+    if manifest["preview"] and ios["buildNumber"] != manifest["buildNumber"]:
+        raise ValueError("A dual preview must identify the iOS build it uploaded")
     android = manifest.get("android", {})
     url = android.get("url", "")
     expected_prefix = f"/downloads/mobile/v{version}/"
@@ -241,17 +247,41 @@ def put_immutable(client, bucket, key, file):
             raise ValueError("Release versions are immutable; publish a new version")
 
 
-def publish(client, bucket, folder, origin, activate, verifier=verify_public):
+def check_activation(previous, manifest, verified_previous):
+    if previous is None:
+        if not manifest["preview"]:
+            raise ValueError("Android stable requires an active mobile manifest")
+        return
+    current_version = version_tuple(previous.get("version"))
+    next_version = version_tuple(manifest["version"])
+    if current_version > next_version:
+        raise ValueError("Automatic mobile downgrades are not allowed")
+    if manifest["preview"] or manifest == previous:
+        return
+    if current_version == next_version:
+        raise ValueError("A changed Android release needs a new version")
+    if previous != verified_previous:
+        raise ValueError("The active mobile manifest differs from the verified snapshot")
+    if manifest["ios"] != previous.get("ios"):
+        raise ValueError("Android stable must preserve the active iOS record")
+    previous_build = previous.get("buildNumber")
+    if type(previous_build) is not int or manifest["buildNumber"] <= previous_build:
+        raise ValueError("Android stable must advance the active build number")
+
+
+def publish(
+    client, bucket, folder, origin, activate, verifier=verify_public, verified_previous=None
+):
     manifest = validate(folder)
     version_prefix = f"{PREFIX}/v{manifest['version']}/"
     with publication_lock(client, bucket):
         if activate:
             current = get_object(client, bucket, LATEST)
+            previous = None
             if current is not None:
                 with current["Body"] as body:
-                    current_version = json.loads(body.read()).get("version")
-                if version_tuple(current_version) > version_tuple(manifest["version"]):
-                    raise ValueError("Automatic mobile downgrades are not allowed")
+                    previous = json.loads(body.read())
+            check_activation(previous, manifest, verified_previous)
         files = sorted(folder.iterdir(), key=lambda item: item.name)
         planned = {
             version_prefix + file.name: file.stat().st_size for file in files
@@ -289,9 +319,18 @@ def main():
         os.environ.get("CHEF25_DOWNLOAD_ORIGIN", "https://download.chef25.com")
     )
     manifest = validate(args.folder)
+    stable_flag = os.environ.get("ANDROID_STABLE")
+    if stable_flag is not None and stable_flag != ("false" if manifest["preview"] else "true"):
+        raise ValueError("ANDROID_STABLE does not match the mobile manifest")
     if args.dry_run:
         print(f"Mobile distribution v{manifest['version']} is valid")
         return
+    verified_previous = None
+    if not manifest["preview"] and args.activate:
+        snapshot = os.environ.get("PREVIOUS_MOBILE_MANIFEST")
+        if not snapshot:
+            raise ValueError("PREVIOUS_MOBILE_MANIFEST is required for Android stable activation")
+        verified_previous = json.loads(Path(snapshot).read_bytes())
     import boto3
     from botocore.config import Config
 
@@ -316,7 +355,9 @@ def main():
             response_checksum_validation="when_required",
         ),
     )
-    publish(client, bucket, args.folder, origin, args.activate)
+    publish(
+        client, bucket, args.folder, origin, args.activate, verified_previous=verified_previous
+    )
 
 
 if __name__ == "__main__":

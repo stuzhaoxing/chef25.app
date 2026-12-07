@@ -2,27 +2,18 @@
 
 This app runs the upstream SillyTavern 1.19.0 `server.js` in an Android app. The
 release pipeline locks Node.js 24.22.1, extracts the packaged SillyTavern source
-and dependencies into app-private storage, and exposes a Desktop-inspired
-Chef25 launcher. The primary action starts Node on a native thread; the Tavern
-tab then loads `http://127.0.0.1:8123` in a persistent `WebView`.
-
-The mobile shell includes the home/start flow, runtime status, Tavern, local
-data path with copy action, Chinese usage guide, settings/about information,
-and a push-aside drawer opened from the top-left menu or a left-edge pan.
-The drawer tracks horizontal dragging, has a scrollable menu and a fixed About
-entry at the bottom. The home shows startup status only on its primary button and opens the Tavern
-automatically once ready, provided the user has stayed on the home page. The light
-“返回小厨” bubble can be dragged and snaps to the nearer side in about 491 ms;
-a drag never triggers its return action. Reduced-motion settings disable the snap
-animation. The home mascot loops automatically while the home is
-visible and the app is active; system reduced-motion settings are respected.
-
-Settings includes a destructive local-data reset with an exact `确认重置` confirmation.
-If Node has started in this process, reset is deferred until a full app termination
-and relaunch; backgrounding is insufficient. Pending/failed resets block startup
-and retry on launch. See the [root README](../../README.md) for deletion scope
-and platform-specific termination steps. Port editing, ZIP transfer and updates
-remain unimplemented.
+and dependencies into app-private storage, and starts Node automatically.
+TavTale centers its frost-white double T on an indigo tile against Pocket Tavern’s dark startup background, with
+“由 25小厨 提供技术支持。” above the navigation bar. Android's system launch
+screen uses the same mark and background.
+Once the local server reports the bundled version, a full-screen WebView opens
+the original Tavern UI at `http://127.0.0.1:8123/`. Recreating the Activity
+reconnects it to the same embedded server. User data stays in
+`files/chef25-data/`. The APK includes Pocket Tavern as a global SillyTavern extension.
+Startup installs it from the APK before Node runs, even when an older extracted
+runtime is reused. An existing manual installation is preserved. A user-local
+copy takes precedence over the bundled global copy. Enable or disable Pocket
+Tavern from SillyTavern’s extension manager.
 
 Current emulator results, evidence hashes, build findings, and limits are in
 [`docs/android-node-runtime.md`](../../docs/android-node-runtime.md).
@@ -36,12 +27,15 @@ SillyTavern uses Unicode property regular expressions;
 - a prepared SillyTavern checkout containing `node_modules`;
 - Gradle 9.3.1 and the Android SDK/NDK used by `app/build.gradle`.
 
-Fetch the pinned runtime and build a debug APK:
+From the workspace root, run `./dev.sh mobile android` (menu option 5) to
+prepare the pinned runtime and SillyTavern, build the debug APK, and install
+and launch it if an Android device or emulator is connected.
+
+To run the build steps individually from this directory:
 
 ```sh
 node ../../scripts/fetch-node-mobile.mjs android
 node ../../scripts/prepare-sillytavern.mjs android
-ST_SOURCE=../../.build/sillytavern-android \
 ./build-apk.sh debug
 ```
 
@@ -61,8 +55,4 @@ adb -s emulator-5554 shell am start \
   --es CHEF25_UI_TEST_MODEL 'chef25-local-fake'
 ```
 
-The automation waits for SillyTavern `APP_READY`, selects the Custom Chat
-Completion API, verifies the URL and source, then injects one message through
-the page UI. Supplying `CHEF25_UI_TEST_MESSAGE` auto-starts the runtime for that
-test only. This harness is debug-only and has no foreground service or long-term
-background guarantee.
+The debug Activity waits for the SillyTavern controls. When a test message is supplied, it can configure the Custom Chat Completion API and send the message through the page UI. The automation is compiled only from `app/src/debug/`. The release Activity opens the Tavern normally for every launch.

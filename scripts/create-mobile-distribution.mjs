@@ -20,21 +20,45 @@ const runtime = JSON.parse(
   await readFile(path.join(root, "runtime.lock.json"), "utf8"),
 );
 const sourceApk = process.env.MOBILE_APK;
-const testflightPublicUrl = process.env.TESTFLIGHT_PUBLIC_URL;
-const buildNumber = process.env.MOBILE_BUILD_NUMBER;
+const stableFlag = process.env.ANDROID_STABLE ?? "false";
+if (!["true", "false"].includes(stableFlag))
+  throw new Error("ANDROID_STABLE must be true or false");
+const androidStable = stableFlag === "true";
+const buildNumber = Number(process.env.MOBILE_BUILD_NUMBER);
 
 if (!sourceApk) throw new Error("MOBILE_APK is required");
 if (!/^\d+\.\d+\.\d+$/.test(versionConfig.version))
   throw new Error("Invalid mobile version");
-if (!buildNumber || !/^\d+$/.test(buildNumber))
-  throw new Error("MOBILE_BUILD_NUMBER must be a positive integer");
 if (
-  !testflightPublicUrl ||
-  !/^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]+$/.test(
-    testflightPublicUrl,
-  )
+  !/^\d+$/.test(process.env.MOBILE_BUILD_NUMBER) ||
+  !Number.isSafeInteger(buildNumber) ||
+  buildNumber < 1
 )
-  throw new Error("TESTFLIGHT_PUBLIC_URL must be a public TestFlight join URL");
+  throw new Error("MOBILE_BUILD_NUMBER must be a positive integer");
+
+let ios;
+if (androidStable) {
+  const previousPath = process.env.PREVIOUS_MOBILE_MANIFEST;
+  if (!previousPath)
+    throw new Error("PREVIOUS_MOBILE_MANIFEST is required for Android stable");
+  const previous = JSON.parse(await readFile(previousPath, "utf8"));
+  ios = previous.ios;
+} else {
+  ios = {
+    distribution: "testflight",
+    url: process.env.TESTFLIGHT_PUBLIC_URL,
+    buildNumber,
+  };
+}
+if (
+  ios?.distribution !== "testflight" ||
+  typeof ios.url !== "string" ||
+  !/^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]+$/.test(ios.url) ||
+  !Number.isSafeInteger(ios.buildNumber) ||
+  ios.buildNumber < 1
+) {
+  throw new Error("The iOS record requires a public TestFlight URL and a positive build number");
+}
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
@@ -76,14 +100,10 @@ if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Invalid build commit");
 
 const distribution = {
   version: versionConfig.version,
-  preview: true,
+  preview: !androidStable,
   commit,
-  buildNumber: Number(buildNumber),
-  ios: {
-    distribution: "testflight",
-    url: testflightPublicUrl,
-    buildNumber: Number(buildNumber),
-  },
+  buildNumber,
+  ios,
   android: {
     url: `/downloads/mobile/v${versionConfig.version}/${apkName}`,
     sha256: apkSha256,

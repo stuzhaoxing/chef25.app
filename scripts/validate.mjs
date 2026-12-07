@@ -25,6 +25,8 @@ if (!/^[a-f0-9]{40}$/.test(lock.nodeMobile.commit))
   throw new Error("Node Mobile commit must be pinned");
 if (!/^[a-f0-9]{40}$/.test(lock.sillyTavern.commit))
   throw new Error("SillyTavern commit must be pinned");
+if (!/^[a-f0-9]{40}$/.test(lock.pocketTavern.commit))
+  throw new Error("Pocket Tavern commit must be pinned");
 for (const [platform, artifact] of Object.entries(
   lock.nodeMobile.platforms,
 )) {

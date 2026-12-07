@@ -10,6 +10,7 @@ __pycache__/
 **/*.xcuserstate
 spike/ios-node-runtime/Chef25Mobile.xcodeproj/
 spike/android-node-runtime/app/src/main/assets/nodejs-project.zip
+spike/android-node-runtime/app/src/main/assets/pocket-tavern.zip
 spike/android-node-runtime/libnode/
 artifacts/
 runtime/js-tiktoken/node_modules/

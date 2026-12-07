@@ -1,0 +1,27 @@
+html.pt-phone .pt-page[data-page="pt-settings"] > .pt-page-body > .pt-search-field {
+    /* The scrollable settings list must not shrink the search button to its text height. */
+    flex: none;
+    min-height: 46px;
+    height: auto;
+    width: 100%;
+    margin: 0;
+    padding: 10px 14px;
+    gap: 10px;
+    border-radius: 12px;
+    background: var(--pt-surface-elevated);
+    line-height: 1.4;
+}
+
+/* Pocket Tavern already positions the sheet from visualViewport.offsetTop and height.
+   Use page coordinates so the iOS caret follows the field when the keyboard pans the page. */
+html.pt-ios.pt-phone #pt-sheet:has(.pt-head-search) {
+    position: absolute;
+    /* The keyboard can pan the dimmed page title behind the iOS status icons. */
+    background-image: linear-gradient(to bottom,
+        color-mix(in srgb, var(--pt-bg) 45%, black) var(--pt-safe-top),
+        transparent var(--pt-safe-top));
+}
+
+html.pt-ios.pt-phone #pt-sheet:has(.pt-head-search) > .pt-panel {
+    transform: none;
+}

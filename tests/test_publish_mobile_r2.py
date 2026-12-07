@@ -68,7 +68,9 @@ class MobilePublisherTests(unittest.TestCase):
         self.verified = []
         self.write_fixture()
 
-    def write_fixture(self, version="0.1.0", apk=b"signed apk"):
+    def write_fixture(
+        self, version="0.1.0", apk=b"signed apk", *, preview=True, build=2, ios_build=2
+    ):
         files = {
             f"Chef25_{version}_android-arm64.apk": apk,
             f"Chef25_{version}_source.tar.gz": b"source archive",
@@ -80,10 +82,12 @@ class MobilePublisherTests(unittest.TestCase):
         source = files[f"Chef25_{version}_source.tar.gz"]
         manifest = {
             "version": version,
-            "preview": True,
+            "preview": preview,
+            "buildNumber": build,
             "ios": {
                 "distribution": "testflight",
                 "url": "https://testflight.apple.com/join/AbCd1234",
+                "buildNumber": ios_build,
             },
             "android": {
                 "url": f"/downloads/mobile/v{version}/Chef25_{version}_android-arm64.apk",
@@ -114,7 +118,7 @@ class MobilePublisherTests(unittest.TestCase):
         self.assertEqual(self.client.objects[key], file.read_bytes())
         self.verified.append(key)
 
-    def publish(self, activate=True, verifier=None):
+    def publish(self, activate=True, verifier=None, verified_previous=None):
         return publisher.publish(
             self.client,
             "test-bucket",
@@ -122,6 +126,7 @@ class MobilePublisherTests(unittest.TestCase):
             self.origin,
             activate=activate,
             verifier=verifier or self.verify,
+            verified_previous=verified_previous,
         )
 
     def test_uploads_and_verifies_all_files_before_activation(self):
@@ -207,6 +212,47 @@ class MobilePublisherTests(unittest.TestCase):
         self.assertNotIn("downloads/mobile/latest.json", self.client.objects)
         self.assertTrue(self.verified)
         self.assertTrue(all("/v0.1.0/" in key for key in self.verified))
+
+    def test_android_stable_preserves_active_ios_and_can_retry(self):
+        previous = {**self.manifest, "version": "0.0.9"}
+        self.client.objects[publisher.LATEST] = json.dumps(previous).encode()
+        self.write_fixture(preview=False, build=3)
+        self.publish(verified_previous=previous)
+        self.publish(verified_previous=previous)
+        latest = json.loads(self.client.objects[publisher.LATEST])
+        self.assertFalse(latest["preview"])
+        self.assertEqual(latest["ios"], previous["ios"])
+        self.assertEqual(latest["buildNumber"], 3)
+
+    def test_android_stable_refuses_missing_or_changed_active_ios(self):
+        self.write_fixture(preview=False, build=3)
+        with self.assertRaisesRegex(ValueError, "active mobile manifest"):
+            self.publish()
+        changed_ios = {**self.manifest["ios"], "buildNumber": 4}
+        previous = {"version": "0.0.9", "buildNumber": 2, "ios": changed_ios}
+        active = json.dumps(previous).encode()
+        self.client.objects[publisher.LATEST] = active
+        with self.assertRaisesRegex(ValueError, "active iOS record"):
+            self.publish(verified_previous=previous)
+        self.assertEqual(self.client.objects, {publisher.LATEST: active})
+        self.assertFalse(self.verified)
+
+    def test_android_stable_rejects_non_increasing_android_build(self):
+        previous = {**self.manifest, "version": "0.0.9"}
+        self.client.objects[publisher.LATEST] = json.dumps(previous).encode()
+        self.write_fixture(preview=False, build=2)
+        with self.assertRaisesRegex(ValueError, "advance the active build"):
+            self.publish(verified_previous=previous)
+        self.assertFalse(self.verified)
+
+    def test_android_stable_refuses_stale_signer_verification(self):
+        active = {**self.manifest, "version": "0.0.9"}
+        self.client.objects[publisher.LATEST] = json.dumps(active).encode()
+        self.write_fixture(preview=False, build=3)
+        stale = {**active, "android": {**active["android"], "sha256": "a" * 64}}
+        with self.assertRaisesRegex(ValueError, "verified snapshot"):
+            self.publish(verified_previous=stale)
+        self.assertFalse(self.verified)
 
     def test_manifest_rejects_non_public_testflight_link(self):
         manifest = dict(self.manifest)
